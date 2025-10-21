@@ -1,0 +1,247 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static %}
+
+{% block title %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block extrahead %}
+    {{ block.super }}
+    <style>
+        .import-form {
+            background: var(--body-bg, #fff);
+            border: 1px solid var(--border-color, #ddd);
+            border-radius: 4px;
+            padding: 30px;
+            margin: 20px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .import-form h1 {
+            color: var(--body-fg, #333);
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--hairline-color, #e1e4e8);
+            padding-bottom: 10px;
+        }
+        .import-instructions {
+            background: var(--selected-bg, #e8f4fd);
+            border: 1px solid var(--primary, #79aec8);
+            border-radius: 4px;
+            padding: 20px;
+            margin-bottom: 25px;
+        }
+        .import-instructions h4 {
+            margin-top: 0;
+            margin-bottom: 12px;
+            color: var(--body-fg, #333);
+            font-size: 16px;
+            font-weight: 600;
+        }
+        .import-instructions p {
+            color: var(--body-quiet-color, #666);
+            margin-bottom: 10px;
+            line-height: 1.5;
+        }
+        .import-instructions ul {
+            color: var(--body-quiet-color, #666);
+            margin: 10px 0;
+            padding-left: 20px;
+        }
+        .import-instructions li {
+            margin-bottom: 5px;
+            line-height: 1.4;
+        }
+        .sample-format {
+            background: var(--darkened-bg, #f8f9fa);
+            border: 1px solid var(--border-color, #dee2e6);
+            border-radius: 4px;
+            padding: 15px;
+            font-family: var(--font-family-monospace, 'Consolas', 'Monaco', monospace);
+            margin: 15px 0;
+            font-size: 13px;
+            line-height: 1.4;
+            overflow-x: auto;
+        }
+        .form-row {
+            margin-bottom: 20px;
+        }
+        .form-row label {
+            display: block;
+            margin-bottom: 8px;
+            color: var(--body-fg, #333);
+            font-weight: 500;
+            font-size: 14px;
+        }
+        .form-row input[type="file"] {
+            display: block;
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid var(--border-color, #ddd);
+            border-radius: 4px;
+            background: var(--body-bg, #fff);
+            color: var(--body-fg, #333);
+            font-size: 14px;
+        }
+        .form-row .help {
+            color: var(--body-quiet-color, #666);
+            font-size: 12px;
+            margin-top: 5px;
+            font-style: italic;
+        }
+        .form-row .errorlist {
+            list-style: none;
+            padding: 0;
+            margin: 5px 0 0 0;
+        }
+        .form-row .errorlist li {
+            color: var(--error-fg, #ba2121);
+            background: var(--error-bg, #ffe6e6);
+            border: 1px solid var(--error-fg, #ba2121);
+            border-radius: 4px;
+            padding: 8px 12px;
+            margin-bottom: 5px;
+            font-size: 13px;
+        }
+        .button-row {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid var(--hairline-color, #e1e4e8);
+        }
+        .btn-submit {
+            background: var(--primary, #79aec8);
+            color: var(--primary-fg, #fff);
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+        }
+        .btn-submit:hover {
+            background: var(--primary-hover, #609ab6);
+            transform: translateY(-1px);
+            box-shadow: 0 3px 6px rgba(0,0,0,0.15);
+        }
+        .btn-submit:focus {
+            outline: 2px solid var(--primary-focus, #417690);
+            outline-offset: 2px;
+        }
+        .btn-submit .icon {
+            margin-right: 8px;
+        }
+        .btn-cancel {
+            background: var(--close-button-bg, #6c757d);
+            color: var(--close-button-fg, #fff);
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+            font-weight: 500;
+            text-decoration: none;
+            margin-left: 12px;
+            transition: all 0.2s ease;
+            display: inline-block;
+        }
+        .btn-cancel:hover {
+            background: var(--close-button-hover-bg, #545b62);
+            color: var(--close-button-fg, #fff);
+            text-decoration: none;
+            transform: translateY(-1px);
+        }
+        .btn-cancel:focus {
+            outline: 2px solid var(--close-button-bg, #6c757d);
+            outline-offset: 2px;
+        }
+        
+        /* Dark theme support */
+        @media (prefers-color-scheme: dark) {
+            .import-instructions {
+                background: var(--darkened-bg, #2d3748);
+                border-color: var(--primary, #79aec8);
+            }
+            .sample-format {
+                background: var(--darkened-bg, #1a202c);
+                border-color: var(--border-color, #4a5568);
+                color: var(--body-fg, #e2e8f0);
+            }
+        }
+        
+        /* Responsive design */
+        @media (max-width: 768px) {
+            .import-form {
+                padding: 20px;
+                margin: 10px;
+            }
+            .button-row {
+                text-align: center;
+            }
+            .btn-cancel {
+                margin-left: 0;
+                margin-top: 10px;
+                display: block;
+            }
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+<div class="import-form">
+    <h1>{{ title }}</h1>
+    
+    <div class="import-instructions">
+        <h4>📋 Instructions</h4>
+        <p><strong>Required CSV columns:</strong></p>
+        <ul>
+            <li><strong>username</strong> - Unique username for the customer</li>
+            <li><strong>email</strong> - Customer's email address (must be unique)</li>
+            <li><strong>password</strong> - Initial password for the customer</li>
+            <li><strong>first_name</strong> - Customer's first name (optional)</li>
+            <li><strong>last_name</strong> - Customer's last name (optional)</li>
+        </ul>
+        
+        <p><strong>Sample CSV format:</strong></p>
+        <div class="sample-format">
+username,email,password,first_name,last_name<br>
+john_doe,john@example.com,password123,John,Doe<br>
+jane_smith,jane@example.com,secret456,Jane,Smith
+        </div>
+        
+        <p><strong>Notes:</strong></p>
+        <ul>
+            <li>All customers will be created with the "customer" role</li>
+            <li>Usernames and emails must be unique</li>
+            <li>CSV file should have headers in the first row</li>
+            <li>Maximum file size: 5MB</li>
+        </ul>
+    </div>
+
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        
+        <div class="form-row">
+            <label for="{{ form.csv_file.id_for_label }}">{{ form.csv_file.label }}:</label>
+            {{ form.csv_file }}
+            {% if form.csv_file.help_text %}
+                <p class="help">{{ form.csv_file.help_text }}</p>
+            {% endif %}
+            {% if form.csv_file.errors %}
+                <ul class="errorlist">
+                    {% for error in form.csv_file.errors %}
+                        <li>{{ error }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        </div>
+        
+        <div class="button-row">
+            <button type="submit" class="btn-submit">
+                <span class="icon">📤</span>
+                Import Customers
+            </button>
+            <a href="{% url 'admin:core_userprofile_changelist' %}" class="btn-cancel">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

@@ -7,10 +7,21 @@ from django.core.mail import send_mail
 from django.contrib.auth.models import User
 from django.conf import settings
 from django.urls import path, reverse
+from django.core.exceptions import PermissionDenied
 from django.utils.html import format_html
+from django.shortcuts import render, redirect
+from django.contrib import messages
+from django import forms
 from datetime import datetime, timedelta
 import csv
+import io
 from .models import Product, UserProfile, Rate
+
+class CsvImportForm(forms.Form):
+    csv_file = forms.FileField(
+        label='CSV/Excel File',
+        help_text='Upload a CSV or Excel file with columns: username, email, first_name, last_name, password'
+    )
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
@@ -72,7 +83,6 @@ class ProductAdmin(admin.ModelAdmin):
             agent_ids = UserProfile.objects.filter(role="agent").values_list("user_id", flat=True)
             kwargs["queryset"] = User.objects.filter(id__in=agent_ids)
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
-
 
     def get_queryset(self, request):
         """
@@ -312,7 +322,6 @@ class ProductAdmin(admin.ModelAdmin):
         # Check permissions
         if not (request.user.is_superuser or 
                 (hasattr(request.user, "profile") and request.user.profile.role == "accountant")):
-            from django.core.exceptions import PermissionDenied
             raise PermissionDenied
         
         current_year = timezone.now().year
@@ -332,7 +341,6 @@ class ProductAdmin(admin.ModelAdmin):
         # Check permissions
         if not (request.user.is_superuser or 
                 (hasattr(request.user, "profile") and request.user.profile.role == "accountant")):
-            from django.core.exceptions import PermissionDenied
             raise PermissionDenied
         
         now = timezone.now()
@@ -356,7 +364,6 @@ class ProductAdmin(admin.ModelAdmin):
         # Check permissions
         if not (request.user.is_superuser or 
                 (hasattr(request.user, "profile") and request.user.profile.role == "accountant")):
-            from django.core.exceptions import PermissionDenied
             raise PermissionDenied
         
         now = timezone.now()
@@ -407,6 +414,134 @@ class UserProfileAdmin(admin.ModelAdmin):
     list_filter = ("role",)
     search_fields = ("user__username", "role")
     ordering = ("user__username",)
+    
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path('import-customers/', self.admin_site.admin_view(self.import_customers), name='core_userprofile_import_customers'),
+        ]
+        return custom_urls + urls
+
+    def changelist_view(self, request, extra_context=None):
+        extra_context = extra_context or {}
+        # Only show import button to superusers and offshore personnel
+        show_import = False
+        if request.user.is_superuser:
+            show_import = True
+        elif hasattr(request.user, "profile") and request.user.profile.role == "offshore":
+            show_import = True
+        
+        if show_import:
+            extra_context['show_customer_import'] = True
+            extra_context['import_customers_url'] = reverse('admin:core_userprofile_import_customers')
+        
+        return super().changelist_view(request, extra_context)
+
+    def import_customers(self, request):
+        """Handle CSV/Excel import of customers"""
+        # Check permissions
+        if not (request.user.is_superuser or 
+                (hasattr(request.user, "profile") and request.user.profile.role == "offshore")):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        
+        if request.method == 'POST':
+            csv_file = request.FILES.get('csv_file')
+            if not csv_file:
+                messages.error(request, 'Please select a file to upload.')
+                return redirect('..')
+            
+            # Validate file format
+            if not csv_file.name.endswith(('.csv', '.xlsx', '.xls')):
+                messages.error(request, 'Please upload a CSV or Excel file.')
+                return redirect('..')
+            
+            try:
+                # Process the file
+                if csv_file.name.endswith('.csv'):
+                    decoded_file = csv_file.read().decode('utf-8')
+                    io_string = io.StringIO(decoded_file)
+                    reader = csv.DictReader(io_string)
+                else:
+                    # For Excel files, we'll treat them as CSV for now
+                    messages.error(request, 'Excel files not supported yet. Please use CSV format.')
+                    return redirect('..')
+                
+                created_count = 0
+                error_count = 0
+                errors = []
+                
+                for row_num, row in enumerate(reader, start=2):  # Start from 2 (header is row 1)
+                    try:
+                        # Validate required fields
+                        username = row.get('username', '').strip()
+                        email = row.get('email', '').strip()
+                        first_name = row.get('first_name', '').strip()
+                        last_name = row.get('last_name', '').strip()
+                        password = row.get('password', '').strip()
+                        
+                        if not all([username, email, password]):
+                            errors.append(f"Row {row_num}: Missing required fields (username, email, password)")
+                            error_count += 1
+                            continue
+                        
+                        # Check if user already exists
+                        if User.objects.filter(username=username).exists():
+                            errors.append(f"Row {row_num}: Username '{username}' already exists")
+                            error_count += 1
+                            continue
+                        
+                        if User.objects.filter(email=email).exists():
+                            errors.append(f"Row {row_num}: Email '{email}' already exists")
+                            error_count += 1
+                            continue
+                        
+                        # Create user
+                        user = User.objects.create_user(
+                            username=username,
+                            email=email,
+                            password=password,
+                            first_name=first_name,
+                            last_name=last_name
+                        )
+                        
+                        # Create customer profile
+                        UserProfile.objects.create(
+                            user=user,
+                            role='customer'
+                        )
+                        
+                        created_count += 1
+                        
+                    except Exception as e:
+                        errors.append(f"Row {row_num}: {str(e)}")
+                        error_count += 1
+                
+                # Show results
+                if created_count > 0:
+                    messages.success(request, f'Successfully imported {created_count} customers.')
+                
+                if error_count > 0:
+                    error_msg = f'{error_count} errors occurred:\n' + '\n'.join(errors[:10])  # Show first 10 errors
+                    if len(errors) > 10:
+                        error_msg += f'\n... and {len(errors) - 10} more errors'
+                    messages.error(request, error_msg)
+                
+                return redirect('..')
+                
+            except Exception as e:
+                messages.error(request, f'Error processing file: {str(e)}')
+                return redirect('..')
+        
+        # Show upload form
+        form = CsvImportForm()
+        context = {
+            'form': form,
+            'title': 'Import Customers from CSV',
+            'opts': self.model._meta,
+            'has_view_permission': True,
+        }
+        return render(request, 'admin/csv_import.html', context)
 
     def has_add_permission(self, request):
         if request.user.is_superuser:
