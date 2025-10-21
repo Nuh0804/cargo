@@ -2,6 +2,7 @@
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
+from decimal import Decimal
 
 class Rate(models.Model):
     """Stores configurable rates - only one instance should exist"""
@@ -77,9 +78,9 @@ class Product(models.Model):
             self.commission_rate_used = current_rate.commission_rate
         
         # Calculate amount and commission
-        self.amount = self.weight * self.rate_used
-        self.agent_commission = self.amount * self.commission_rate_used
-        
+        self.amount = Decimal(self.weight) * self.rate_used
+        self.agent_commission = Decimal(self.amount) * self.commission_rate_used
+
         super().save(*args, **kwargs)
 
     def __str__(self):

@@ -6,6 +6,9 @@ from django.http import HttpResponse
 from django.core.mail import send_mail
 from django.contrib.auth.models import User
 from django.conf import settings
+from django.urls import path, reverse
+from django.utils.html import format_html
+from datetime import datetime, timedelta
 import csv
 from .models import Product, UserProfile, Rate
 
@@ -16,6 +19,32 @@ class ProductAdmin(admin.ModelAdmin):
     readonly_fields = ("amount", "agent_commission", "rate_used", "commission_rate_used")
 
     actions = ["export_revenue_report"]
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path('yearly-report/', self.admin_site.admin_view(self.yearly_report), name='core_product_yearly_report'),
+            path('monthly-report/', self.admin_site.admin_view(self.monthly_report), name='core_product_monthly_report'),
+            path('weekly-report/', self.admin_site.admin_view(self.weekly_report), name='core_product_weekly_report'),
+        ]
+        return custom_urls + urls
+
+    def changelist_view(self, request, extra_context=None):
+        extra_context = extra_context or {}
+        # Only show report buttons to accountants and superusers
+        show_reports = False
+        if request.user.is_superuser:
+            show_reports = True
+        elif hasattr(request.user, "profile") and request.user.profile.role == "accountant":
+            show_reports = True
+        
+        if show_reports:
+            extra_context['show_time_reports'] = True
+            extra_context['yearly_report_url'] = reverse('admin:core_product_yearly_report')
+            extra_context['monthly_report_url'] = reverse('admin:core_product_monthly_report')
+            extra_context['weekly_report_url'] = reverse('admin:core_product_weekly_report')
+        
+        return super().changelist_view(request, extra_context)
 
     def get_actions(self, request):
         """Only allow accountants and superusers to see the export action."""
@@ -143,7 +172,7 @@ class ProductAdmin(admin.ModelAdmin):
         """
         return request.user.is_superuser
 
-    def export_revenue_report(self, request, queryset):
+    def export_revenue_report(self, request, queryset, report_title=None, filename_prefix="revenue_report_detailed"):
         """Export a richer CSV report including:
         - Detailed product list ordered by created_at
         - Monthly summary (expected vs received)
@@ -157,9 +186,16 @@ class ProductAdmin(admin.ModelAdmin):
         products_qs = queryset.select_related("customer", "agent").order_by("created_at")
 
         response = HttpResponse(content_type="text/csv")
-        response["Content-Disposition"] = f'attachment; filename="revenue_report_detailed_{timezone.now().strftime("%Y%m%d")}.csv"'
+        response["Content-Disposition"] = f'attachment; filename="{filename_prefix}_{timezone.now().strftime("%Y%m%d")}.csv"'
 
         writer = csv.writer(response)
+
+        # Add report metadata if title provided
+        if report_title:
+            writer.writerow([f"-- {report_title} --"])
+            writer.writerow([f"Generated on: {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}"])
+            writer.writerow([f"Total products: {queryset.count()}"])
+            writer.writerow([])
 
         # Section 1: Detailed products
         writer.writerow([
@@ -271,6 +307,72 @@ class ProductAdmin(admin.ModelAdmin):
 
     export_revenue_report.short_description = "Export Revenue Report (CSV)"
 
+    def yearly_report(self, request):
+        """Generate report for current year"""
+        # Check permissions
+        if not (request.user.is_superuser or 
+                (hasattr(request.user, "profile") and request.user.profile.role == "accountant")):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        
+        current_year = timezone.now().year
+        start_date = timezone.datetime(current_year, 1, 1, tzinfo=timezone.get_current_timezone())
+        end_date = timezone.datetime(current_year, 12, 31, 23, 59, 59, tzinfo=timezone.get_current_timezone())
+        
+        queryset = Product.objects.filter(created_at__range=[start_date, end_date])
+        
+        # Format duration info
+        report_title = f"Yearly Revenue Report for {current_year} (Jan 1 - Dec 31)"
+        filename_prefix = f"yearly_report_{current_year}"
+        
+        return self.export_revenue_report(request, queryset, report_title, filename_prefix)
+
+    def monthly_report(self, request):
+        """Generate report for current month"""
+        # Check permissions
+        if not (request.user.is_superuser or 
+                (hasattr(request.user, "profile") and request.user.profile.role == "accountant")):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        
+        now = timezone.now()
+        start_date = timezone.datetime(now.year, now.month, 1, tzinfo=timezone.get_current_timezone())
+        if now.month == 12:
+            end_date = timezone.datetime(now.year + 1, 1, 1, tzinfo=timezone.get_current_timezone()) - timedelta(seconds=1)
+        else:
+            end_date = timezone.datetime(now.year, now.month + 1, 1, tzinfo=timezone.get_current_timezone()) - timedelta(seconds=1)
+        
+        queryset = Product.objects.filter(created_at__range=[start_date, end_date])
+        
+        # Format duration info
+        month_name = start_date.strftime("%B")
+        report_title = f"Monthly Revenue Report for {month_name} {now.year} ({start_date.strftime('%b %d')} - {end_date.strftime('%b %d')})"
+        filename_prefix = f"monthly_report_{now.year}_{now.month:02d}"
+        
+        return self.export_revenue_report(request, queryset, report_title, filename_prefix)
+
+    def weekly_report(self, request):
+        """Generate report for current week"""
+        # Check permissions
+        if not (request.user.is_superuser or 
+                (hasattr(request.user, "profile") and request.user.profile.role == "accountant")):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        
+        now = timezone.now()
+        start_date = now - timedelta(days=now.weekday())  # Start of week (Monday)
+        start_date = start_date.replace(hour=0, minute=0, second=0, microsecond=0)
+        end_date = start_date + timedelta(days=6, hours=23, minutes=59, seconds=59)  # End of week (Sunday)
+        
+        queryset = Product.objects.filter(created_at__range=[start_date, end_date])
+        
+        # Format duration info
+        week_num = now.isocalendar()[1]  # ISO week number
+        report_title = f"Weekly Revenue Report for Week {week_num}, {now.year} ({start_date.strftime('%b %d')} - {end_date.strftime('%b %d')})"
+        filename_prefix = f"weekly_report_{now.year}_week_{week_num:02d}"
+        
+        return self.export_revenue_report(request, queryset, report_title, filename_prefix)
+
     def save_model(self, request, obj, form, change):
         old = None
         if obj.pk:
@@ -285,17 +387,18 @@ class ProductAdmin(admin.ModelAdmin):
                 f"Dear {obj.customer.username}, your product {obj.name} has been shipped.",
                 settings.DEFAULT_FROM_EMAIL,
                 [obj.customer.email, obj.agent.email if obj.agent else None],
-                fail_silently=True,
+                fail_silently=False,
             )
 
         # Email on received
         if old and not old.is_received and obj.is_received:
+            print("here")
             send_mail(
                 "Your product has arrived",
                 f"Dear {obj.customer.username}, your product {obj.name} has arrived.",
                 settings.DEFAULT_FROM_EMAIL,
                 [obj.customer.email, obj.agent.email if obj.agent else None],
-                fail_silently=True,
+                fail_silently=False,
             )
 
 @admin.register(UserProfile)

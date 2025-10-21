@@ -1,0 +1,110 @@
+{% extends "admin/change_list.html" %}
+{% load i18n admin_urls static admin_list %}
+
+{% block extrahead %}
+    {{ block.super }}
+    <style>
+        .time-reports {
+            background: var(--body-bg, #fff);
+            border: 1px solid var(--border-color, #ddd);
+            border-radius: 4px;
+            padding: 20px;
+            margin: 20px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .time-reports h3 {
+            margin-top: 0;
+            margin-bottom: 10px;
+            color: var(--body-fg, #333);
+            font-size: 16px;
+            font-weight: 600;
+        }
+        .time-reports p {
+            color: var(--body-quiet-color, #666);
+            margin-bottom: 15px;
+            font-size: 13px;
+        }
+        .report-buttons-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .report-button {
+            display: inline-flex;
+            align-items: center;
+            padding: 10px 16px;
+            background: var(--primary, #79aec8);
+            color: var(--primary-fg, #fff);
+            text-decoration: none;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            border: 1px solid var(--primary, #79aec8);
+        }
+        .report-button:hover {
+            background: var(--primary-hover, #609ab6);
+            color: var(--primary-fg, #fff);
+            text-decoration: none;
+            transform: translateY(-1px);
+            box-shadow: 0 3px 6px rgba(0,0,0,0.15);
+        }
+        .report-button:focus {
+            outline: 2px solid var(--primary-focus, #417690);
+            outline-offset: 2px;
+        }
+        .report-button .icon {
+            margin-right: 6px;
+            font-size: 14px;
+        }
+        
+        /* Dark theme support */
+        @media (prefers-color-scheme: dark) {
+            .time-reports {
+                background: var(--darkened-bg, #2d3748);
+                border-color: var(--border-color, #4a5568);
+            }
+            .time-reports h3 {
+                color: var(--body-fg, #e2e8f0);
+            }
+            .time-reports p {
+                color: var(--body-quiet-color, #a0aec0);
+            }
+        }
+        
+        /* Responsive design */
+        @media (max-width: 768px) {
+            .report-buttons-container {
+                flex-direction: column;
+            }
+            .report-button {
+                justify-content: center;
+                width: 100%;
+            }
+        }
+    </style>
+{% endblock %}
+
+{% block content_title %}
+    {{ block.super }}
+    {% if show_time_reports %}
+        <div class="time-reports">
+            <h3>📊 Time-Based Reports</h3>
+            <p>Generate comprehensive revenue reports for specific time periods with detailed financial analysis:</p>
+            <div class="report-buttons-container">
+                <a href="{{ yearly_report_url }}" class="report-button">
+                    <span class="icon">📅</span>
+                    Current Year Report
+                </a>
+                <a href="{{ monthly_report_url }}" class="report-button">
+                    <span class="icon">📆</span>
+                    Current Month Report
+                </a>
+                <a href="{{ weekly_report_url }}" class="report-button">
+                    <span class="icon">📋</span>
+                    Current Week Report
+                </a>
+            </div>
+        </div>
+    {% endif %}
+{% endblock %}
